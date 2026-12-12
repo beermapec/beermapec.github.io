@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ecuador Beer Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #toggle { position: absolute; top: 10px; right: 10px; z-index: 1001; padding: 8px 12px;
+            border: 0; border-radius: 8px; background: #b5651d; color: #fff; font-size: 15px; }
+  #panel { position: absolute; top: 52px; right: 10px; z-index: 1000; width: 270px; max-height: 75vh;
+           overflow-y: auto; background: #fff; border-radius: 10px; padding: 12px;
+           box-shadow: 0 2px 10px rgba(0,0,0,.25); font-size: 14px; }
+  #panel.hidden { display: none; }
+  #panel h3 { margin: 10px 0 6px; font-size: 14px; }
+  #panel label { display: block; margin: 3px 0; }
+  #top li { cursor: pointer; margin: 4px 0; }
+  #top li:hover { text-decoration: underline; }
+  .pin { width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 4px solid;
+         display: flex; align-items: center; justify-content: center; font-size: 16px;
+         box-shadow: 0 1px 4px rgba(0,0,0,.4); box-sizing: border-box; }
+  .pin.closed { opacity: .45; }
+  .pop { font-size: 13px; max-width: 260px; }
+  .pop h4 { margin: 0 0 2px; font-size: 16px; }
+  .pop .meta { color: #666; margin-bottom: 6px; }
+  .pop .big { font-size: 22px; font-weight: 700; }
+  .bar { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  .bar span:first-child { width: 72px; }
+  .bar .track { flex: 1; height: 6px; background: #eee; border-radius: 3px; }
+  .bar .fill { height: 6px; border-radius: 3px; background: #b5651d; }
+  .tag { display: inline-block; background: #f3e6d8; border-radius: 10px; padding: 1px 7px; margin: 2px 2px 0 0; }
+  .photos { display: flex; gap: 4px; overflow-x: auto; margin-top: 6px; }
+  .photos img { height: 90px; border-radius: 6px; }
+  button.small { margin-top: 10px; padding: 6px 10px; border-radius: 6px; border: 1px solid #b5651d;
+                 background: #fff; color: #b5651d; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<button id="toggle">🍺 Filters</button>
+<div id="panel" class="hidden">
+  <h3>Venue type</h3>
+  <div id="types"></div>
+  <h3>Minimum score: <span id="minVal">0</span></h3>
+  <input id="minScore" type="range" min="0" max="5" step="0.5" value="0" style="width:100%">
+  <h3>City</h3>
+  <select id="city" style="width:100%"><option value="">All</option></select>
+  <label style="margin-top:8px"><input type="checkbox" id="localOnly"> Local ingredients only</label>
+  <label><input type="checkbox" id="showClosed"> Show closed places</label>
+  <h3>Top 10</h3>
+  <ol id="top" style="padding-left:20px;margin:0"></ol>
+  <button class="small" id="geojson">⬇ Download GeoJSON</button>
+</div>
+
+<script>
+// ============ CONFIG: the only part you normally edit ============
+const CONFIG = {
+  // Google Sheet > File > Share > Publish to web > (your tab) > CSV. Paste the link here.
+  // Leave empty to run with the built-in demo data.
+  CSV_URL: "",
+  CENTER: [-1.6, -78.6],
+  ZOOM: 7,
+  // Weights per venue type. "beer" = brewing quality (brewery/brewpub) or curation (pub/shop).
+  WEIGHTS: {
+    brewery:     { beer: .45, condition: .10, service: .15, ambience: .15, value: .15 },
+    brewpub:     { beer: .45, condition: .10, service: .15, ambience: .15, value: .15 },
+    pub:         { beer: .30, condition: .20, service: .20, ambience: .15, value: .15 },
+    bottle_shop: { beer: .30, condition: .20, service: .20, ambience: .15, value: .15 }
+  }
+};
+
+const TYPES = {
+  brewery:     { icon: "🍺", label: "Brewery / taproom" },
+  brewpub:     { icon: "🍔", label: "Brewpub" },
+  pub:         { icon: "🍻", label: "Craft pub" },
+  bottle_shop: { icon: "🛒", label: "Bottle shop" }
+};
+const GO_BACK = { yes: "✅ Would go back", maybe: "🤔 Maybe", no: "❌ Wouldn't go back" };
+
+// Demo data (fictional places) — same columns as the Google Sheet template.
+const DEMO_CSV = `name,venue_type,city,coords,status,visit_date,beer,condition,service,ambience,value,food,go_back,must_try,best_for,styles,local_ingredients,flight,takeaway,vibe,payment,pint_price,pint_ml,pet_friendly,getting_there,review,photos,link
+Demo Brewery A,brewery,Quito,"-0.2085, -78.4889",open,2026-11-01,4.5,4.5,4,4,3.5,,yes,Cacao Stout,"hop heads, date","IPA, stout, sour",cacao,yes,cans,quiet,card,5.5,500,yes,Walkable area; taxi at night,Clean beers and a great stout. Ask for the seasonal.,,
+Demo Craft Pub B,pub,Quito,"-0.2200, -78.5110",open,2026-10-20,4,3.5,4.5,4.5,4,3.5,yes,Whatever local IPA is on,"group, first-timers","lager, IPA, red ale",,yes,,live music,cash only,4.5,473,no,Historic centre; taxi at night,12 taps with mostly Ecuadorian craft. Lively at weekends.,,
+Demo Brewpub C,brewpub,Cuenca,"-2.8974, -79.0045",open,2026-09-15,3.5,4,4,4,4,4.5,maybe,Naranjilla Wheat,"group, first-timers","wheat, blonde, porter",naranjilla,no,growler,family,card,4,400,yes,Parking available,Food steals the show; beers are decent.,,
+Demo Bottle Shop D,bottle_shop,Loja,"-3.9931, -79.2042",open,2026-08-02,4,4,3.5,3,4.5,,yes,Ask what arrived this week,solo,"many",coffee,no,"cans, bottles",quiet,card,3.5,330,yes,Central,Best selection of Ecuadorian cans in the south.,,
+Demo Brewery E,brewery,Baños,"-1.3964, -78.4247",closed,2025-12-10,3,3,3.5,4,3,,no,Amber Ale,after a hike,"amber, blonde",,no,,quiet,cash only,4,500,yes,Walkable,Closed since 2026.,,`;
+
+// ============ Helpers ============
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return isNaN(n) ? null : n; };
+const list = v => String(v ?? "").split(",").map(s => s.trim()).filter(Boolean);
+
+function parseCoords(v) {
+  const parts = String(v ?? "").split(",").map(s => parseFloat(s.trim()));
+  return parts.length === 2 && parts.every(n => !isNaN(n)) ? parts : null;
+}
+
+function overall(p) {
+  const w = CONFIG.WEIGHTS[p.venue_type] || CONFIG.WEIGHTS.pub;
+  let s = 0, wsum = 0;
+  for (const [k, wt] of Object.entries(w)) {
+    const v = num(p[k]);
+    if (v != null) { s += v * wt; wsum += wt; }   // missing scores don't drag the average down
+  }
+  return wsum ? s / wsum : null;
+}
+
+const color = s => s == null ? "#999" : s >= 4.5 ? "#1a9850" : s >= 4 ? "#91cf60" : s >= 3 ? "#fdae61" : "#d73027";
+
+// Google Drive share links -> direct thumbnail; any other URL used as-is.
+function photoUrl(u) {
+  const m = u.match(/\/d\/([\w-]+)/) || u.match(/[?&]id=([\w-]+)/);
+  return m && u.includes("drive.google") ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w800` : u;
+}
+
+function popupHtml(p) {
+  const t = TYPES[p.venue_type] || TYPES.pub;
+  const beerLabel = ["brewery", "brewpub"].includes(p.venue_type) ? "Brewing" : "Curation";
+  const bars = [["beer", beerLabel], ["condition", "Condition"], ["service", "Service"],
+                ["ambience", "Ambience"], ["value", "Value"], ["food", "Food"]]
+    .filter(([k]) => num(p[k]) != null)
+    .map(([k, l]) => `<div class="bar"><span>${l}</span><div class="track"><div class="fill" style="width:${num(p[k]) / 5 * 100}%"></div></div><span>${num(p[k])}</span></div>`)
+    .join("");
+  const price = num(p.pint_price), ml = num(p.pint_ml);
+  const per500 = price && ml ? ` · $${(price * 500 / ml).toFixed(2)} per 500 ml` : "";
+  const tags = [...list(p.styles), ...list(p.local_ingredients).map(i => "🌱 " + i)]
+    .map(x => `<span class="tag">${esc(x)}</span>`).join("");
+  const photos = String(p.photos ?? "").split("|").map(s => s.trim()).filter(Boolean)
+    .map(u => `<img src="${esc(photoUrl(u))}" loading="lazy">`).join("");
+  const line = (label, v) => v ? `<div><b>${label}:</b> ${esc(v)}</div>` : "";
+  return `<div class="pop">
+    <h4>${t.icon} ${esc(p.name)}</h4>
+    <div class="meta">${t.label} · ${esc(p.city)}${p.status === "closed" ? " · <b>CLOSED</b>" : ""} · visited ${esc(p.visit_date)}</div>
+    <div><span class="big" style="color:${color(p._score)}">${p._score?.toFixed(1) ?? "–"}</span> / 5 &nbsp; ${GO_BACK[p.go_back] || ""}</div>
+    ${bars}
+    ${line("🍺 Must try", p.must_try)}
+    ${line("Best for", p.best_for)}
+    ${line("Price", price ? `$${price} for ${ml} ml${per500}` : "")}
+    ${line("Flight", p.flight)}${line("Takeaway", p.takeaway)}${line("Vibe", p.vibe)}
+    ${line("Payment", p.payment)}${line("Pets", p.pet_friendly)}${line("Getting there", p.getting_there)}
+    <div style="margin-top:4px">${tags}</div>
+    ${p.review ? `<p style="margin:6px 0 0">${esc(p.review)}</p>` : ""}
+    ${photos ? `<div class="photos">${photos}</div>` : ""}
+    ${p.link ? `<div style="margin-top:4px"><a href="${esc(p.link)}" target="_blank" rel="noopener">Website / Instagram</a></div>` : ""}
+  </div>`;
+}
+
+// ============ Map ============
+const map = L.map("map").setView(CONFIG.CENTER, CONFIG.ZOOM);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  maxZoom: 19
+}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+let places = [];
+
+function render() {
+  const types = [...document.querySelectorAll("#types input:checked")].map(i => i.value);
+  const min = +document.getElementById("minScore").value;
+  const city = document.getElementById("city").value;
+  const localOnly = document.getElementById("localOnly").checked;
+  const showClosed = document.getElementById("showClosed").checked;
+
+  const shown = places.filter(p =>
+    types.includes(p.venue_type) &&
+    (p._score ?? 0) >= min &&
+    (!city || p.city === city) &&
+    (!localOnly || list(p.local_ingredients).length) &&
+    (showClosed || p.status !== "closed"));
+
+  layer.clearLayers();
+  shown.forEach(p => {
+    const icon = L.divIcon({
+      className: "",
+      html: `<div class="pin ${p.status === "closed" ? "closed" : ""}" style="border-color:${color(p._score)}">${(TYPES[p.venue_type] || TYPES.pub).icon}</div>`,
+      iconSize: [32, 32], iconAnchor: [16, 16]
+    });
+    p._marker = L.marker(p._ll, { icon }).bindPopup(popupHtml(p), { maxWidth: 280 }).addTo(layer);
+  });
+
+  const top = [...shown].filter(p => p.status !== "closed").sort((a, b) => (b._score ?? 0) - (a._score ?? 0)).slice(0, 10);
+  document.getElementById("top").innerHTML = top
+    .map((p, i) => `<li data-i="${places.indexOf(p)}">${esc(p.name)} <b>${p._score?.toFixed(1)}</b></li>`).join("");
+  window._shown = shown;
+}
+
+function init(rows) {
+  places = rows.map(r => {
+    const ll = parseCoords(r.coords);
+    if (!ll || !r.name) return null;
+    r.venue_type = String(r.venue_type || "pub").trim().toLowerCase();
+    r.status = String(r.status || "open").trim().toLowerCase();
+    r.go_back = String(r.go_back || "").trim().toLowerCase();
+    r._ll = ll;
+    r._score = overall(r);
+    return r;
+  }).filter(Boolean);
+
+  document.getElementById("types").innerHTML = Object.entries(TYPES)
+    .map(([k, t]) => `<label><input type="checkbox" value="${k}" checked> ${t.icon} ${t.label}</label>`).join("");
+  const cities = [...new Set(places.map(p => p.city).filter(Boolean))].sort();
+  document.getElementById("city").innerHTML += cities.map(c => `<option>${esc(c)}</option>`).join("");
+
+  document.querySelectorAll("#panel input, #panel select").forEach(el => el.addEventListener("input", () => {
+    document.getElementById("minVal").textContent = document.getElementById("minScore").value;
+    render();
+  }));
+  render();
+}
+
+document.getElementById("toggle").onclick = () => document.getElementById("panel").classList.toggle("hidden");
+document.getElementById("top").onclick = e => {
+  const li = e.target.closest("li"); if (!li) return;
+  const p = places[+li.dataset.i];
+  if (window.innerWidth < 600) document.getElementById("panel").classList.add("hidden");
+  map.once("moveend", () => p._marker?.openPopup());
+  map.flyTo(p._ll, 15);
+};
+document.getElementById("geojson").onclick = () => {
+  const fc = { type: "FeatureCollection", features: (window._shown || places).map(p => {
+    const props = Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith("_") && k !== "coords"));
+    props.score = p._score ? +p._score.toFixed(2) : null;
+    return { type: "Feature", geometry: { type: "Point", coordinates: [p._ll[1], p._ll[0]] }, properties: props };
+  }) };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(fc, null, 1)], { type: "application/geo+json" }));
+  a.download = "ecuador_beer_map.geojson"; a.click();
+};
+
+// ============ Load data ============
+if (CONFIG.CSV_URL) {
+  Papa.parse(CONFIG.CSV_URL + (CONFIG.CSV_URL.includes("?") ? "&" : "?") + "t=" + Date.now(), {
+    download: true, header: true, skipEmptyLines: true,
+    complete: res => init(res.data),
+    error: () => { alert("Couldn't load the sheet; showing demo data."); init(Papa.parse(DEMO_CSV, { header: true }).data); }
+  });
+} else {
+  init(Papa.parse(DEMO_CSV, { header: true, skipEmptyLines: true }).data);
+}
+</script>
+</body>
+</html>

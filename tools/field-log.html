@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beer Field Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a tasting notebook used at the bar — quick, calm, fair.
+   IDEA: a brewer's batch card: numbered sections, stamped scores.
+   PICTURE: the form itself, top of screen, one column.
+   COLOUR and TYPE: beer-gold band, dark ink, hop green for choices; Barlow Condensed + Inter.
+   LAYOUT: single 640px column, sticky save bar at the bottom. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#15100b);--ink:light-dark(#1a120b,#f6ead8);--soft:light-dark(#6b5d50,#b9a892);
+  --line:light-dark(#e6ddd2,#3a2e22);--card:light-dark(#fbf8f4,#1e1711);--gold:#f4b400;--hop:light-dark(#2f6b3a,#7cc48a);
+  --chip:light-dark(#ffffff,#241b13)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:96px}
+header{background:var(--gold);color:#1a120b;padding:22px max(5vw,16px) 18px}
+header h1{font:700 40px/1.05 "Barlow Condensed",sans-serif;margin:0}
+header p{margin:4px 0 0;font-size:15px}
+main{max-width:640px;margin:0 auto;padding:0 max(4vw,14px)}
+section{border-bottom:1px solid var(--line);padding:18px 0}
+h2{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline}
+h2 b{color:var(--hop);font-size:20px}
+label{display:block;font-weight:500;margin:12px 0 4px;font-size:15px}
+.hint{color:var(--soft);font-size:13px;font-weight:400;margin:2px 0 0}
+input[type=text],input[type=number],input[type=date],textarea,select{width:100%;font:16px Inter,sans-serif;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--chip);color:var(--ink);min-height:44px}
+textarea{min-height:80px;resize:vertical}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--hop);outline-offset:2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--chip);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--hop);border-color:var(--hop);color:light-dark(#fff,#10200f)}
+.score{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
+.score .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.score .val{font:700 26px "Barlow Condensed",sans-serif;color:var(--hop);white-space:nowrap}
+.score .anchor{color:var(--soft);font-size:13px;margin:4px 0 8px;min-height:1.5em}
+.beer{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:10px}
+.beer .head{display:flex;justify-content:space-between;align-items:center}
+.beer .head strong{font:700 20px "Barlow Condensed",sans-serif}
+.link{background:none;border:0;color:var(--hop);font:500 15px Inter,sans-serif;cursor:pointer;min-height:44px;padding:0 4px}
+.btn{min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--hop);background:var(--chip);color:var(--hop);font:600 15px Inter,sans-serif;cursor:pointer}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:14px}
+summary{font-weight:600;cursor:pointer;min-height:28px}
+details ol{padding-left:20px;margin:8px 0 0}details li{margin:5px 0;font-size:15px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px max(4vw,14px);display:flex;gap:10px;align-items:center;justify-content:center}
+.bar .save{background:var(--gold);color:#1a120b;border:0;min-height:48px;padding:0 26px;border-radius:12px;font:700 20px "Barlow Condensed",sans-serif;cursor:pointer;white-space:nowrap;flex:none}
+.bar .msg{font-size:14px;color:var(--soft);max-width:300px}
+.visit{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 0}
+.visit span{font-size:15px}.visit small{color:var(--soft);display:block}
+.overall{display:flex;align-items:baseline;gap:10px;margin-top:12px}
+.overall .num{font:700 48px/1 "Barlow Condensed",sans-serif;color:var(--hop)}
+.err{color:#c0392b}
+.note{font-size:13px;color:var(--soft);margin-top:8px}
+@media(max-width:420px){.row{grid-template-columns:minmax(0,1fr)}header h1{font-size:34px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Beer field log</h1>
+  <p>One visit, one entry. Score as you go, write the review at home.</p>
+</header>
+
+<main>
+<form id="f" autocomplete="off">
+  <section>
+    <h2><b>1</b> The place</h2>
+    <label for="name">Name</label>
+    <input type="text" id="name" required>
+    <label>Type</label>
+    <div class="chips" data-field="venue_type"></div>
+    <div class="row">
+      <div><label for="city">City</label><input type="text" id="city"></div>
+      <div><label for="visit_date">Visit date</label><input type="date" id="visit_date"></div>
+    </div>
+    <label for="coords">Coordinates</label>
+    <input type="text" id="coords" placeholder="-0.2085, -78.4889" inputmode="decimal">
+    <p class="hint">Google Maps: long-press your spot, tap the coordinates to copy, paste here.</p>
+    <label>Visit number</label>
+    <div class="chips" data-field="visit_no"></div>
+    <label>Did I pay in full?</label>
+    <div class="chips" data-field="paid_full"></div>
+    <p class="hint">Free drinks get disclosed on the map.</p>
+  </section>
+
+  <section>
+    <h2><b>2</b> Beers tried</h2>
+    <p class="hint">Order light to strong. Score each one right after the first few sips, before the next arrives. Sip water in between.</p>
+    <div id="beers"></div>
+    <button type="button" class="btn" id="addBeer" style="margin-top:10px">Add a beer</button>
+  </section>
+
+  <section>
+    <h2><b>3</b> Scores</h2>
+    <p class="hint">Use the descriptions, not your mood. 3 means solid and ordinary; 5 is rare.</p>
+    <div id="scores"></div>
+    <div class="overall"><span class="num" id="overall">–</span><span>overall, weighted for this venue type</span></div>
+  </section>
+
+  <section>
+    <h2><b>4</b> Practical</h2>
+    <div class="row">
+      <div><label for="pint_price">Price of one beer ($)</label><input type="number" id="pint_price" step="0.25" inputmode="decimal"></div>
+      <div><label for="pint_ml">Serving size (ml)</label><input type="number" id="pint_ml" step="1" inputmode="numeric"></div>
+    </div>
+    <label>Tasting flight</label><div class="chips" data-field="flight"></div>
+    <label>Takeaway</label><div class="chips" data-field="takeaway" data-multi></div>
+    <label>Payment</label><div class="chips" data-field="payment"></div>
+    <label>Vibe</label><div class="chips" data-field="vibe"></div>
+    <label>Pets</label><div class="chips" data-field="pet_friendly"></div>
+    <label for="getting_there">Getting there</label>
+    <input type="text" id="getting_there" placeholder="Parking, walkable, taxi at night…">
+  </section>
+
+  <section>
+    <h2><b>5</b> Verdict</h2>
+    <label>Would I go back?</label><div class="chips" data-field="go_back"></div>
+    <label for="must_try">Must-try beer</label><input type="text" id="must_try">
+    <label>Best for</label><div class="chips" data-field="best_for" data-multi></div>
+    <label for="review">Review</label>
+    <textarea id="review" placeholder="Fine to leave for tomorrow."></textarea>
+    <p class="hint">Photos: just use your camera. Note what each one shows in the review.</p>
+
+    <details>
+      <summary>Fairness rules</summary>
+      <ol>
+        <li>Pay your own way. If something was free, mark it above.</li>
+        <li>Don't tell staff you review. Get the experience everyone gets.</li>
+        <li>Score each beer before the next one arrives. Your palate and judgment fade after 3 or 4.</li>
+        <li>Judge whether a beer is well made for its style, not whether you like the style. A great sour you dislike is still a great sour.</li>
+        <li>One visit counts as provisional. Score again on a different day before publishing.</li>
+        <li>Your favourite place gets the same rubric. Let the numbers speak.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section>
+    <h2><b>6</b> Saved visits <span class="hint" id="count"></span></h2>
+    <div id="visits"><p class="hint" id="vstatus">Connecting…</p></div>
+    <button type="button" class="btn" id="copyCsv" style="margin-top:12px">Copy all as CSV</button>
+    <p class="note" id="copyMsg"></p>
+  </section>
+</form>
+</main>
+
+<div class="bar">
+  <button type="button" class="save" id="save">Save visit</button>
+  <span class="msg" id="msg">Draft kept on this phone.</span>
+</div>
+
+<script>
+{
+const OPTIONS = {
+  venue_type: [["brewery","Brewery"],["brewpub","Brewpub"],["pub","Craft pub"],["bottle_shop","Bottle shop"]],
+  visit_no: [["1","1st"],["2","2nd"],["3","3rd+"]],
+  paid_full: [["yes","Yes"],["no","No, got freebies"]],
+  flight: [["yes","Yes"],["no","No"]],
+  takeaway: [["cans","Cans"],["bottles","Bottles"],["growler","Growler"],["none","None"]],
+  payment: [["card","Card"],["cash only","Cash only"]],
+  vibe: [["quiet","Quiet, can talk"],["lively","Lively"],["live music","Live music"],["family","Family"]],
+  pet_friendly: [["yes","Yes"],["no","No"],["unsure","Not sure"]],
+  go_back: [["yes","Yes"],["maybe","Maybe"],["no","No"]],
+  best_for: [["first-timers","First-timers"],["hop heads","Hop heads"],["date","Date"],["group","Group"],["solo","Solo"],["after a hike","After a hike"]]
+};
+const SCORES = [
+  {k:"beer", label: t => ["brewery","brewpub"].includes(t) ? "Brewing quality" : "Curation",
+   a: t => ["brewery","brewpub"].includes(t)
+     ? {1:"Off-flavours, faulty beer",2:"Drinkable but flawed",3:"Clean, true to style, unremarkable",4:"Very good, would order again",5:"Exceptional, worth travelling for"}
+     : {1:"Industrial lagers only",2:"A couple of craft options",3:"Decent range, some local",4:"Wide, mostly Ecuadorian craft, rotates",5:"Best selection you've seen, curated with care"}},
+  {k:"condition", label:()=> "Condition", a:()=>({1:"Warm, flat or stale",2:"Some issues: glass, temperature",3:"Fine, nothing wrong",4:"Fresh, cold, clean glassware",5:"Perfect pour, right glass, clearly fresh"})},
+  {k:"service", label:()=> "Service", a:()=>({1:"Rude or ignored",2:"Slow, no beer knowledge",3:"Friendly, basic knowledge",4:"Knows the beers, good tips",5:"Passionate, offers tastes, tailors advice"})},
+  {k:"ambience", label:()=> "Ambience", a:()=>({1:"Uncomfortable, would leave",2:"Meh",3:"Pleasant enough",4:"Great place to spend an evening",5:"Memorable, a reason to come"})},
+  {k:"value", label:()=> "Value", a:()=>({1:"Overpriced for what it is",2:"A bit expensive",3:"Fair",4:"Good for the quality",5:"A bargain for the quality"})},
+  {k:"food", label:()=> "Food (optional, not in overall)", a:()=>({1:"Avoid",2:"Filler",3:"Fine bar food",4:"Good, pairs well",5:"Destination food"})}
+];
+const WEIGHTS = {
+  brewery:{beer:.45,condition:.10,service:.15,ambience:.15,value:.15},
+  brewpub:{beer:.45,condition:.10,service:.15,ambience:.15,value:.15},
+  pub:{beer:.30,condition:.20,service:.20,ambience:.15,value:.15},
+  bottle_shop:{beer:.30,condition:.20,service:.20,ambience:.15,value:.15}
+};
+const TEXT = ["name","city","visit_date","coords","pint_price","pint_ml","getting_there","must_try","review"];
+const KEY = "beerlog-draft";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today = () => new Date().toISOString().slice(0,10);
+const blank = () => ({venue_type:"pub", visit_no:"1", paid_full:"yes", visit_date: today(), beers:[], takeaway:[], best_for:[]});
+
+let S = blank(), editingId = null, db = null, visits = [];
+try { const d = JSON.parse(localStorage.getItem(KEY) || "null"); if (d) { S = Object.assign(blank(), d.S); editingId = d.id || null; } } catch (e) {}
+
+function persist() { try { localStorage.setItem(KEY, JSON.stringify({S, id: editingId})); } catch (e) {} }
+
+function renderChips() {
+  document.querySelectorAll(".chips[data-field]").forEach(box => {
+    const f = box.dataset.field, multi = box.hasAttribute("data-multi");
+    box.innerHTML = OPTIONS[f].map(([v,l]) => {
+      const on = multi ? (S[f]||[]).includes(v) : S[f] === v;
+      return `<button type="button" data-v="${esc(v)}" aria-pressed="${on}">${esc(l)}</button>`;
+    }).join("");
+  });
+}
+
+function renderScores() {
+  const t = S.venue_type;
+  $("scores").innerHTML = SCORES.map(sc => {
+    const v = S[sc.k], whole = v ? Math.floor(v) : 0, half = v && v % 1 !== 0;
+    const anchors = sc.a(t);
+    return `<div class="score" data-k="${sc.k}">
+      <div class="top"><strong>${esc(sc.label(t))}</strong><span class="val">${v ?? "–"}</span></div>
+      <div class="anchor">${v ? esc(anchors[whole]) : "Tap a score"}</div>
+      <div class="chips">${[1,2,3,4,5].map(n => `<button type="button" data-n="${n}" aria-pressed="${whole===n}">${n}</button>`).join("")}
+        <button type="button" data-half aria-pressed="${!!half}" ${!v || whole===5 ? "disabled" : ""}>+½</button>
+        ${v ? `<button type="button" data-clear>Clear</button>` : ""}</div>
+    </div>`;
+  }).join("");
+  const avg = beerAvg();
+  if (["brewery","brewpub"].includes(t) && avg != null && S.beer == null) {
+    $("scores").querySelector('[data-k="beer"] .anchor').textContent = `Average of your beers: ${avg.toFixed(1)}. Used if you leave this empty.`;
+  }
+  const o = overall(S);
+  $("overall").textContent = o == null ? "–" : o.toFixed(1);
+}
+
+function beerAvg() {
+  const xs = S.beers.map(b => parseFloat(b.score)).filter(n => !isNaN(n));
+  return xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : null;
+}
+
+function overall(v) {
+  const w = WEIGHTS[v.venue_type] || WEIGHTS.pub; let s = 0, ws = 0;
+  for (const [k, wt] of Object.entries(w)) {
+    let x = v[k];
+    if (k === "beer" && x == null && ["brewery","brewpub"].includes(v.venue_type)) x = beerAvgOf(v);
+    if (x != null) { s += x*wt; ws += wt; }
+  }
+  return ws ? s/ws : null;
+}
+function beerAvgOf(v) { const xs = (v.beers||[]).map(b=>parseFloat(b.score)).filter(n=>!isNaN(n)); return xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : null; }
+
+function renderBeers() {
+  const opts = ["",1,1.5,2,2.5,3,3.5,4,4.5,5];
+  $("beers").innerHTML = S.beers.length ? S.beers.map((b,i) => `<div class="beer" data-i="${i}">
+    <div class="head"><strong>Beer ${i+1}</strong><button type="button" class="link" data-del>Remove</button></div>
+    <input type="text" data-b="name" placeholder="Beer name" value="${esc(b.name)}" style="margin-top:6px">
+    <div class="row" style="margin-top:8px">
+      <input type="text" data-b="brewer" placeholder="Brewer" value="${esc(b.brewer)}">
+      <input type="text" data-b="style" placeholder="Style (IPA, stout…)" value="${esc(b.style)}">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <select data-b="score" aria-label="Score">${opts.map(o => `<option value="${o}" ${String(b.score)===String(o)?"selected":""}>${o===""?"Score":o}</option>`).join("")}</select>
+      <input type="text" data-b="note" placeholder="Short note" value="${esc(b.note)}">
+    </div></div>`).join("") : `<p class="hint">No beers yet.</p>`;
+}
+
+function fillText() { TEXT.forEach(k => { $(k).value = S[k] ?? ""; }); }
+function renderAll() { renderChips(); renderScores(); renderBeers(); fillText(); $("save").textContent = editingId ? "Update visit" : "Save visit"; }
+
+// ---- events ----
+document.querySelectorAll(".chips[data-field]").forEach(box => box.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const f = box.dataset.field, v = b.dataset.v;
+  if (box.hasAttribute("data-multi")) {
+    const arr = new Set(S[f]||[]); arr.has(v) ? arr.delete(v) : arr.add(v); S[f] = [...arr];
+  } else S[f] = S[f] === v && f !== "venue_type" ? null : v;
+  renderChips(); if (f === "venue_type") renderScores(); persist();
+}));
+
+$("scores").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const k = b.closest(".score").dataset.k, v = S[k];
+  if (b.dataset.n) S[k] = +b.dataset.n;
+  else if (b.hasAttribute("data-half") && v) S[k] = v % 1 ? Math.floor(v) : Math.floor(v) + .5;
+  else if (b.hasAttribute("data-clear")) S[k] = null;
+  renderScores(); persist();
+});
+
+$("addBeer").onclick = () => { S.beers.push({name:"",brewer:"",style:"",score:"",note:""}); renderBeers(); persist();
+  const last = $("beers").querySelector(".beer:last-child input"); last && last.focus(); };
+$("beers").addEventListener("input", e => {
+  const el = e.target, card = el.closest(".beer"); if (!card || !el.dataset.b) return;
+  S.beers[+card.dataset.i][el.dataset.b] = el.value; persist();
+  if (el.dataset.b === "score") renderScores();
+});
+$("beers").addEventListener("click", e => {
+  if (!e.target.hasAttribute("data-del")) return;
+  S.beers.splice(+e.target.closest(".beer").dataset.i, 1); renderBeers(); renderScores(); persist();
+});
+TEXT.forEach(k => $(k).addEventListener("input", () => { S[k] = $(k).value; persist(); }));
+$("f").addEventListener("submit", e => e.preventDefault());
+
+// ---- storage ----
+function say(t, bad) { $("msg").textContent = t; $("msg").className = "msg" + (bad ? " err" : ""); }
+
+$("save").onclick = async () => {
+  if (!String(S.name||"").trim()) { say("Add the place name first.", true); $("name").focus(); return; }
+  if (!db) { say("Not connected; your draft is still on this phone.", true); return; }
+  const rec = JSON.parse(JSON.stringify(S));
+  rec.beers = rec.beers.filter(b => b.name || b.score);
+  rec.saved_at = new Date().toISOString();
+  $("save").disabled = true;
+  try {
+    const ref = editingId ? db.collection("visits").doc(editingId) : db.collection("visits").doc();
+    await ref.set(rec);
+    say(`Saved “${rec.name}”. Cheers.`);
+    S = blank(); editingId = null; persist(); renderAll(); window.scrollTo({top:0, behavior:"smooth"});
+  } catch (err) {
+    say(err && err.code === "quota_exceeded" ? "Storage is full." : "Couldn't save. Try again in a moment; the draft is kept.", true);
+  } finally { $("save").disabled = false; }
+};
+
+function renderVisits() {
+  $("count").textContent = visits.length ? `(${visits.length})` : "";
+  $("visits").innerHTML = visits.length ? visits.map(v => {
+    const o = overall(v);
+    return `<div class="visit" data-id="${esc(v.id)}"><span>${esc(v.name)}<small>${esc(v.city||"")} · ${esc(v.visit_date||"")} · ${o==null?"–":o.toFixed(1)}</small></span>
+      <span><button type="button" class="link" data-edit>Edit</button><button type="button" class="link" data-rm>Delete</button></span></div>`;
+  }).join("") : `<p class="hint">Nothing saved yet. Your first visit will show here.</p>`;
+}
+
+$("visits").addEventListener("click", async e => {
+  const row = e.target.closest(".visit"); if (!row) return;
+  const v = visits.find(x => x.id === row.dataset.id); if (!v) return;
+  if (e.target.hasAttribute("data-edit")) {
+    const {id, saved_at, ...rest} = v; S = Object.assign(blank(), JSON.parse(JSON.stringify(rest))); editingId = id;
+    persist(); renderAll(); window.scrollTo({top:0, behavior:"smooth"}); say(`Editing “${v.name}”.`);
+  }
+  if (e.target.hasAttribute("data-rm")) {
+    if (row.dataset.confirm) { try { await db.collection("visits").doc(v.id).delete(); say("Deleted."); } catch (err) { say("Couldn't delete.", true); } }
+    else { row.dataset.confirm = "1"; e.target.textContent = "Tap again"; setTimeout(() => { if (row.isConnected) { delete row.dataset.confirm; e.target.textContent = "Delete"; } }, 4000); }
+  }
+});
+
+const COLS = ["name","venue_type","city","coords","status","visit_date","beer","condition","service","ambience","value","food","go_back","must_try","best_for","styles","local_ingredients","flight","takeaway","vibe","payment","pint_price","pint_ml","pet_friendly","getting_there","review","photos","link","visit_no","paid_full","beers"];
+function csvCell(x) { const s = String(x ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s; }
+function toRow(v) {
+  const beerScore = v.beer ?? (["brewery","brewpub"].includes(v.venue_type) ? beerAvgOf(v) : null);
+  const r = Object.assign({}, v, {
+    status: "open",
+    beer: beerScore == null ? "" : Math.round(beerScore*2)/2,
+    best_for: (v.best_for||[]).join(", "), takeaway: (v.takeaway||[]).join(", "),
+    styles: [...new Set((v.beers||[]).map(b => b.style).filter(Boolean))].join(", "),
+    beers: (v.beers||[]).map(b => `${b.name}${b.brewer?" / "+b.brewer:""}${b.style?" ("+b.style+")":""}${b.score?" "+b.score:""}`).join("; ")
+  });
+  return COLS.map(c => csvCell(r[c])).join(",");
+}
+$("copyCsv").onclick = async () => {
+  if (!visits.length) { $("copyMsg").textContent = "Nothing saved yet."; return; }
+  const csv = [COLS.join(","), ...visits.map(toRow)].join("\n");
+  try { await navigator.clipboard.writeText(csv); $("copyMsg").textContent = `Copied ${visits.length} visit(s). Paste into your Google Sheet.`; }
+  catch (e) { $("copyMsg").textContent = "Copy was blocked here. Ask Claude to export your visits instead."; }
+};
+
+renderAll();
+renderVisits(); $("visits").innerHTML = `<p class="hint">Connecting…</p>`;
+
+(async () => {
+  const timer = setTimeout(() => { if (!db) $("visits").innerHTML = `<p class="hint">Can't reach saved visits yet. Your draft stays on this phone.</p>`; }, 10000);
+  db = (typeof claude !== "undefined" && claude.use) ? await claude.use("db") : null;
+  if (!db) { clearTimeout(timer); $("visits").innerHTML = `<p class="hint">Saving isn't available in this view. Open the page on claude.ai while signed in.</p>`; return; }
+  db.collection("visits").orderBy("visit_date","desc").onSnapshot(snap => {
+    if (!snap.metadata.fromCache) clearTimeout(timer);
+    visits = snap.docs.map(d => Object.assign({id: d.id}, d.data()));
+    renderVisits();
+  }, () => { clearTimeout(timer); $("visits").innerHTML = `<p class="hint">Saved visits can't be loaded right now.</p>`; });
+})();
+}
+</script>
+</body>
+</html>
