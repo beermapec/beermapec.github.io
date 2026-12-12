@@ -61,7 +61,7 @@
 const CONFIG = {
   // Google Sheet > File > Share > Publish to web > (your tab) > CSV. Paste the link here.
   // Leave empty to run with the built-in demo data.
-  CSV_URL: "",
+  CSV_URL: "beer_map_template.csv",
   CENTER: [-1.6, -78.6],
   ZOOM: 7,
   // Weights per venue type. "beer" = brewing quality (brewery/brewpub) or curation (pub/shop).
@@ -193,6 +193,7 @@ function init(rows) {
     const ll = parseCoords(r.coords);
     if (!ll || !r.name) return null;
     r.venue_type = String(r.venue_type || "pub").trim().toLowerCase();
+    if (!TYPES[r.venue_type]) r.venue_type = "pub";   // unknown types show as craft pub
     r.status = String(r.status || "open").trim().toLowerCase();
     r.go_back = String(r.go_back || "").trim().toLowerCase();
     r._ll = ll;
@@ -235,8 +236,9 @@ document.getElementById("geojson").onclick = () => {
 if (CONFIG.CSV_URL) {
   Papa.parse(CONFIG.CSV_URL + (CONFIG.CSV_URL.includes("?") ? "&" : "?") + "t=" + Date.now(), {
     download: true, header: true, skipEmptyLines: true,
+    transformHeader: h => h.replace(/^\ufeff/, "").trim(),
     complete: res => init(res.data),
-    error: () => { alert("Couldn't load the sheet; showing demo data."); init(Papa.parse(DEMO_CSV, { header: true }).data); }
+    error: () => { console.warn("Couldn't load " + CONFIG.CSV_URL + "; showing demo data."); init(Papa.parse(DEMO_CSV, { header: true }).data); }
   });
 } else {
   init(Papa.parse(DEMO_CSV, { header: true, skipEmptyLines: true }).data);
