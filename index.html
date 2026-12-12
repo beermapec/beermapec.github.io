@@ -77,7 +77,8 @@ const TYPES = {
   brewery:     { icon: "🍺", label: "Brewery / taproom" },
   brewpub:     { icon: "🍔", label: "Brewpub" },
   pub:         { icon: "🍻", label: "Craft pub" },
-  bottle_shop: { icon: "🛒", label: "Bottle shop" }
+  bottle_shop: { icon: "🛒", label: "Bottle shop" },
+  other:       { icon: "📍", label: "Other beer spot" }
 };
 const GO_BACK = { yes: "✅ Would go back", maybe: "🤔 Maybe", no: "❌ Wouldn't go back" };
 
@@ -129,7 +130,7 @@ function popupHtml(p) {
   const per500 = price && ml ? ` · $${(price * 500 / ml).toFixed(2)} per 500 ml` : "";
   const tags = [...list(p.styles), ...list(p.local_ingredients).map(i => "🌱 " + i)]
     .map(x => `<span class="tag">${esc(x)}</span>`).join("");
-  const photos = String(p.photos ?? "").split("|").map(s => s.trim()).filter(Boolean)
+  const photos = String(p.photos ?? "").split(/\s*[|,]\s*/).filter(Boolean)   // "|" or "," (Google Forms uploads)
     .map(u => `<img src="${esc(photoUrl(u))}" loading="lazy">`).join("");
   const line = (label, v) => v ? `<div><b>${label}:</b> ${esc(v)}</div>` : "";
   return `<div class="pop">
